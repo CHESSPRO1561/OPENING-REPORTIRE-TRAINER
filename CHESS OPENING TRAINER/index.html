@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com;" />
+  <title>Opening Repertoire Trainer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script src="openings.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-hover: #16a34a;
+      --light-sq: #ebecd0;
+      --dark-sq: #739552;
+      --selected-sq: #f5f682;
+      --lastmove-sq: rgba(245, 246, 130, 0.45);
+      --hint-sq: #3b82f6;
+      --error-bg: #7f1d1d;
+      --success-bg: #14532d;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.85rem 2rem;
+      background: var(--panel);
+      border-bottom: 1px solid var(--panel-border);
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .brand { display: flex; align-items: center; gap: 0.75rem; }
+    .logo {
+      font-size: 1.8rem;
+      background: var(--accent);
+      color: #052e16;
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      font-weight: bold;
+    }
+    .brand h1 { font-size: 1.15rem; }
+    .subtitle { font-size: 0.82rem; color: var(--muted); }
+
+    .stats { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+    .stat-pill {
+      background: var(--bg);
+      border: 1px solid var(--panel-border);
+      padding: 0.4rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.88rem;
+    }
+
+    .trial-pill {
+      background: #1e3a8a;
+      border: 1px solid #3b82f6;
+      color: #dbeafe;
+      padding: 0.4rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .trial-pill.pro-active {
+      background: #14532d;
+      border-color: #22c55e;
+      color: #dcfce7;
+    }
+
+    .layout {
+      max-width: 1180px;
+      margin: 1.25rem auto;
+      padding: 0 1.25rem;
+      display: grid;
+      grid-template-columns: 580px 1fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .board-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .status-banner {
+      width: 568px;
+      max-width: 100%;
+      min-height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.6rem 1rem;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      text-align: center;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .status-banner.error { background: var(--error-bg); border-color: #ef4444; }
+    .status-banner.success { background: var(--success-bg); border-color: var(--accent); }
+
+    .board-box {
+      position: relative;
+      width: 568px;
+      height: 568px;
+    }
+
+    .chessboard {
+      width: 568px;
+      height: 568px;
+      display: grid;
+      grid-template-columns: repeat(8, 70px);
+      grid-template-rows: repeat(8, 70px);
+      border: 4px solid var(--panel-border);
+      border-radius: 8px;
+      overflow: visible;
+      user-select: none;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .arrow-layer {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 560px;
+      height: 560px;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    .square {
+      width: 70px;
+      height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .square.light { background: var(--light-sq); }
+    .square.dark { background: var(--dark-sq); }
+    .square.selected { background: var(--selected-sq) !important; }
+    .square.last-move { box-shadow: inset 0 0 0 70px var(--lastmove-sq); }
+    .square.hint { box-shadow: inset 0 0 0 5px var(--hint-sq); }
+
+    .piece-svg {
+      width: 60px;
+      height: 60px;
+      pointer-events: none;
+      filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+    }
+
+    .coord-rank {
+      position: absolute;
+      top: 3px;
+      left: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .coord-file {
+      position: absolute;
+      bottom: 3px;
+      right: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .square.light .coord-rank, .square.light .coord-file { color: var(--dark-sq); }
+    .square.dark .coord-rank, .square.dark .coord-file { color: var(--light-sq); }
+
+    .move-badge {
+      position: absolute;
+      top: -10px;
+      right: -10px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 900;
+      color: #ffffff;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.75);
+      z-index: 20;
+      pointer-events: none;
+    }
+    .badge-book { background: #a88865; }
+
+    .inline-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 800;
+      color: #ffffff;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.65rem;
+      width: 568px;
+      max-width: 100%;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 0.7rem 1rem;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.92rem;
+    }
+    .btn.primary { background: var(--accent); color: #052e16; }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .btn.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); }
+    .btn.secondary:hover { background: #273549; }
+    .full-width { width: 100%; }
+
+    .sidebar { display: flex; flex-direction: column; gap: 1rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+    .card h2 { font-size: 1rem; color: #e2e8f0; }
+    .field-label { font-size: 0.8rem; color: var(--muted); }
+
+    select, input, textarea {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid var(--panel-border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+
+    .side-filters, .mode-tabs {
+      display: flex;
+      gap: 0.4rem;
+    }
+    .side-btn, .mode-btn {
+      flex: 1;
+      padding: 0.45rem 0.5rem;
+      border-radius: 7px;
+      border: 1px solid var(--panel-border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .side-btn.active, .mode-btn.active {
+      background: var(--accent);
+      color: #052e16;
+      border-color: var(--accent);
+    }
+
+    .line-notes {
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      background: var(--bg);
+      padding: 0.6rem 0.75rem;
+      border-radius: 8px;
+      line-height: 1.4;
+    }
+
+    .move-history {
+      min-height: 64px;
+      max-height: 130px;
+      overflow-y: auto;
+      background: var(--bg);
+      padding: 0.65rem;
+      border-radius: 8px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+
+    .search-row { display: flex; gap: 0.45rem; }
+    .clear-btn { flex: 0 0 auto; padding: 0.5rem 0.75rem; }
+    .filter-meta { display: flex; justify-content: space-between; align-items: center; }
+
+    .paywall-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 1rem;
+    }
+    .paywall-overlay.show { display: flex; }
+
+    .paywall-card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      max-width: 430px;
+      width: 100%;
+      padding: 1.75rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+    }
+    .price-tag {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .price-sub { font-size: 0.85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">♞</span>
+      <div>
+        <h1>Opening Repertoire Trainer</h1>
+        <p class="subtitle">Search any opening • Play freely to auto-detect • Right-click for arrows</p>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div id="trialBadge" class="trial-pill">🔒 Locked (Start 7-Day Trial)</div>
+      <div class="stat-pill">Streak: <strong id="streakCount">0</strong></div>
+      <div class="stat-pill">Mastered: <strong id="masteredCount">0</strong></div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="board-section">
+      <div class="status-banner" id="statusBanner">Select a line and play your move!</div>
+      <div class="board-box">
+        <div id="board" class="chessboard" aria-label="Opening Drill Chessboard"></div>
+        <svg id="drillArrows" class="arrow-layer" viewBox="0 0 560 560"></svg>
+      </div>
+      <div class="controls">
+        <button id="resetBtn" class="btn secondary">↺ Restart</button>
+        <button id="undoBtn" class="btn secondary">↩ Undo</button>
+        <button id="hintBtn" class="btn secondary">💡 Hint</button>
+        <button id="nextBtn" class="btn primary">Next →</button>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h2>Mode</h2>
+        <div class="mode-tabs">
+          <button id="modeDrillBtn" class="mode-btn active" type="button">🎯 Guided Drill</button>
+          <button id="modeFreeBtn" class="mode-btn" type="button">🆓 Free Play (Detect Opening)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>1. Search / Type Any Opening</h2>
+        <div class="side-filters">
+          <button class="side-btn active" data-side="all">All Lines</button>
+          <button class="side-btn" data-side="w">⬜ White</button>
+          <button class="side-btn" data-side="b">⬛ Black</button>
+        </div>
+        <div class="search-row">
+          <input type="text" id="openingSearch" placeholder="🔍 Type opening name or ECO (e.g. London, B10, Slav)..." />
+          <button id="clearSearchBtn" class="btn secondary clear-btn" title="Clear search">✕</button>
+        </div>
+        <div class="filter-meta">
+          <label for="openingSelect" class="field-label">Active Line</label>
+          <span id="matchCount" class="field-label"></span>
+        </div>
+        <select id="openingSelect"></select>
+        <p id="lineNotes" class="line-notes"></p>
+      </div>
+
+      <div class="card">
+        <h2>2. Move History</h2>
+        <div id="moveHistory" class="move-history"></div>
+      </div>
+
+      <div class="card">
+        <h2>3. Bulk PGN Importer (1,000+ Lines)</h2>
+        <select id="customColor">
+          <option value="w">Train as White</option>
+          <option value="b">Train as Black</option>
+        </select>
+        <input type="file" id="pgnFileInput" accept=".pgn,.txt" />
+        <textarea id="bulkPgnInput" rows="3" placeholder="Paste single or multi-game PGN here (e.g. [Event &quot;Caro-Kann: Advance&quot;] 1. e4 c6 2. d4 d5 3. e5 Bf5 *)"></textarea>
+        <div style="display:flex; gap:0.5rem;">
+          <button id="importBulkBtn" class="btn primary" style="flex:1;">+ Import PGNs</button>
+          <button id="exportJsBtn" class="btn secondary" style="flex:1;">📋 Copy openings.js</button>
+        </div>
+        <button id="loadEcoBtn" class="btn secondary full-width">🌍 Fetch 3,500+ ECO Openings (Online Once)</button>
+        <p id="importStatus" class="field-label"></p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- HARD FRONT GATE: Shown immediately until user starts 7-day trial or activates Pro key -->
+  <div id="paywallModal" class="paywall-overlay show">
+    <div class="paywall-card">
+      <h2 id="gateTitle">🔒 Start Your 7-Day Free Trial</h2>
+      <p id="gateDesc" class="price-sub">
+        Unlock the board, opening search, and Free Play mode. After 7 days, Pro access is <strong>₹99/month</strong>.
+      </p>
+      <div class="price-tag">₹99 <span style="font-size:1rem; color:var(--muted);">/ month</span></div>
+      <button id="startTrialBtn" class="btn primary full-width">
+        🚀 Start 7-Day Free Trial (₹0 today)
+      </button>
+      <a href="vigneshraja24@okicici" style="text-decoration:none; display:block;">
+        💳 Subscribe for ₹99/month via UPI
+      </a>
+      <hr style="border-color: var(--panel-border); margin: 0.25rem 0;" />
+      <p class="field-label">Already paid? Enter this month's key:</p>
+      <input type="text" id="unlockKeyInput" placeholder="Enter monthly key (e.g. CHESSDEC26)" />
+      <button id="unlockBtn" class="btn secondary full-width">🔓 Activate 30-Day Pro Access</button>
+    </div>
+  </div>
+
+  <script>
+    function sha256Hex(ascii) {
+      function rightRotate(value, amount) {
+        return (value >>> amount) | (value << (32 - amount));
+      }
+      const maxWord = Math.pow(2, 32);
+      let result = "";
+      const words = [];
+      const asciiBitLength = ascii.length * 8;
+      const hash = [];
+      const k = [];
+      let primeCounter = 0;
+      const isComposite = {};
+      for (let candidate = 2; primeCounter < 64; candidate++) {
+        if (!isComposite[candidate]) {
+          for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+          hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+          k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+        }
+      }
+      ascii += "\x80";
+      while ((ascii.length % 64) - 56) ascii += "\x00";
+      for (let i = 0; i < ascii.length; i++) {
+        const j = ascii.charCodeAt(i);
+        words[i >> 2] |= j << (((3 - i) % 4) * 8);
+      }
+      words[words.length] = (asciiBitLength / maxWord) | 0;
+      words[words.length] = asciiBitLength;
+      for (let j = 0; j < words.length; ) {
+        const w = words.slice(j, (j += 16));
+        const oldHash = hash.slice(0);
+        for (let i = 0; i < 64; i++) {
+          const w15 = w[i - 15], w2 = w[i - 2];
+          const a = hash[0], e = hash[4];
+          const temp1 = hash[7] + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ((e & hash[5]) ^ (~e & hash[6])) + k[i] + (w[i] = i < 16 ? w[i] : (w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) + w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) | 0);
+          const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+          hash.unshift((temp1 + temp2) | 0);
+          hash.pop();
+          hash[4] = (hash[4] + temp1) | 0;
+        }
+        for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+      }
+      for (let i = 0; i < 8; i++) {
+        for (let j = 3; j + 1; j--) {
+          const b = (hash[i] >> (j * 8)) & 255;
+          result += (b < 16 ? "0" : "") + b.toString(16);
+        }
+      }
+      return result;
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (typeof Chess === "undefined") {
+        document.getElementById("statusBanner").innerHTML =
+          "⚠️ <strong>chess.js could not load!</strong> Check your internet connection or download <code>chess.min.js</code> into this folder.";
+        document.getElementById("statusBanner").classList.add("error");
+        return;
+      }
+
+      const PIECE_SVGS = {
+        wp: `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#000" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+        wn: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="#fff"/><path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="#fff"/><circle cx="14.5" cy="15.5" r="1.2" fill="#000"/></g></svg>`,
+        wb: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5"/></g></svg>`,
+        wr: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none"/></g></svg>`,
+        wq: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.2"/><circle cx="14" cy="9" r="2.2"/><circle cx="22.5" cy="8" r="2.2"/><circle cx="31" cy="9" r="2.2"/><circle cx="39" cy="12" r="2.2"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14l2 12z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></svg>`,
+        wk: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
+        bp: `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#1e293b" stroke="#000" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+        bn: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18" fill="#1e293b"/><path d="M 24,18 C 24.38,20.91 18.45,25.37 16,27 C 13,29 13.18,31.34 11,31 C 9.958,30.06 12.41,27.96 11,28 C 10,28 11.19,29.23 10,30 C 9,30 5.997,31 6,26 C 6,24 12,14 12,14 C 12,14 13.89,12.1 14,10.5 C 13.27,9.506 13.5,8.5 13.5,7.5 C 14.5,6.5 16.5,10 16.5,10 L 18.5,10 C 18.5,10 19.28,8.008 21,7 C 22,7 22,10 22,10" fill="#1e293b"/><circle cx="14.5" cy="15.5" r="1.2" fill="#fff" stroke="#fff"/><path d="M 24.55,10.4 L 24.1,11.85 L 24.6,12 C 27.75,13 30.25,14.49 32.5,18.75 C 34.75,23.01 35.75,29.06 35.25,39 L 35.2,39.5 L 37.45,39.5 L 37.5,39 C 38,28.94 36.62,22.15 34.25,17.66 C 31.88,13.17 28.46,11.02 25.06,10.5 L 24.55,10.4 z" fill="#fff" stroke="none"/></g></svg>`,
+        bb: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#1e293b"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#fff"/></g></svg>`,
+        br: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#1e293b" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z"/><path d="M14 29.5v-13h17v13H14z"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#fff" stroke-width="1.2"/></g></svg>`,
+        bq: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#1e293b" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.2"/><circle cx="14" cy="9" r="2.2"/><circle cx="22.5" cy="8" r="2.2"/><circle cx="31" cy="9" r="2.2"/><circle cx="39" cy="12" r="2.2"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none"/><path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0" fill="none" stroke="#fff" stroke-width="1.2"/></g></svg>`,
+        bk: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#1e293b"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1e293b"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#fff" stroke-width="1.2"/></g></svg>`
+      };
+
+      const BADGE_TYPES = {
+        book: { symbol: "📖", label: "Book Move", cls: "badge-book" }
+      };
+
+      let audioCtx = null;
+      function playMoveSound(type = "move") {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          if (type === "capture") {
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(300, now);
+            osc.frequency.exponentialRampToValueAtTime(75, now + 0.12);
+            gain.gain.setValueAtTime(0.65, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+            osc.start(now);
+            osc.stop(now + 0.12);
+          } else if (type === "done") {
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(523.25, now);
+            osc.frequency.setValueAtTime(659.25, now + 0.09);
+            osc.frequency.setValueAtTime(783.99, now + 0.18);
+            gain.gain.setValueAtTime(0.55, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            osc.start(now);
+            osc.stop(now + 0.3);
+          } else {
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(240, now);
+            osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+            gain.gain.setValueAtTime(0.6, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.start(now);
+            osc.stop(now + 0.08);
+          }
+        } catch (err) {
+          console.error("Audio error:", err);
+        }
+      }
+
+      const BASE_LINES = (typeof DEFAULT_LINES !== "undefined" && Array.isArray(DEFAULT_LINES))
+        ? DEFAULT_LINES
+        : [
+            { name: "London System: Classical e4 Break (White)", color: "w", moves: ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nf3", "Bd6", "Bg3", "O-O", "Bd3", "c5", "c3", "Nc6", "Nbd2", "Re8", "Ne5"], notes: "Drop the bishop back to g3 on ...Bd6 so ...Bxg3 opens your h-file, then plant the knight on e5." },
+            { name: "Caro-Kann: Advance Tal Variation (Black)", color: "b", moves: ["e4", "c6", "d4", "d5", "e5", "Bf5", "Nf3", "e6", "Be2", "c5", "Be3", "Qb6"], notes: "Develop the light-squared bishop outside the pawn chain BEFORE playing ...e6, then strike with ...c5 and ...Qb6." }
+          ];
+
+      function drawChessboard(containerEl, chessInstance, stateObj, onSquareClick, onPieceDrop) {
+        containerEl.innerHTML = "";
+        const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        const ranks = ["8", "7", "6", "5", "4", "3", "2", "1"];
+        const displayRanks = stateObj.flipped ? [...ranks].reverse() : ranks;
+        const displayFiles = stateObj.flipped ? [...files].reverse() : files;
+
+        displayRanks.forEach((rank, rIdx) => {
+          displayFiles.forEach((file, fIdx) => {
+            const sqName = file + rank;
+            const sqDiv = document.createElement("div");
+            sqDiv.dataset.sq = sqName;
+            const isLight = (files.indexOf(file) + ranks.indexOf(rank)) % 2 === 0;
+
+            sqDiv.className = `square ${isLight ? "light" : "dark"}`;
+            if (stateObj.lastMoveSquares.includes(sqName)) sqDiv.classList.add("last-move");
+            if (stateObj.selectedSquare === sqName) sqDiv.classList.add("selected");
+            if (stateObj.hintSquares.includes(sqName)) sqDiv.classList.add("hint");
+
+            if (fIdx === 0) {
+              const rankSpan = document.createElement("span");
+              rankSpan.className = "coord-rank";
+              rankSpan.textContent = rank;
+              sqDiv.appendChild(rankSpan);
+            }
+            if (rIdx === 7) {
+              const fileSpan = document.createElement("span");
+              fileSpan.className = "coord-file";
+              fileSpan.textContent = file;
+              sqDiv.appendChild(fileSpan);
+            }
+
+            const piece = chessInstance.get(sqName);
+            if (piece) {
+              const pieceWrapper = document.createElement("div");
+              pieceWrapper.draggable = true;
+              pieceWrapper.style.cssText = "display:flex;align-items:center;justify-content:center;width:100%;height:100%;";
+              pieceWrapper.innerHTML = PIECE_SVGS[piece.color + piece.type];
+              pieceWrapper.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", sqName));
+              sqDiv.appendChild(pieceWrapper);
+            }
+
+            if (stateObj.badge && stateObj.badge.square === sqName) {
+              const info = BADGE_TYPES[stateObj.badge.type];
+              if (info) {
+                const badgeEl = document.createElement("div");
+                badgeEl.className = `move-badge ${info.cls}`;
+                badgeEl.textContent = info.symbol;
+                badgeEl.title = info.label;
+                sqDiv.appendChild(badgeEl);
+              }
+            }
+
+            sqDiv.addEventListener("dragover", (e) => e.preventDefault());
+            sqDiv.addEventListener("drop", (e) => {
+              e.preventDefault();
+              const fromSq = e.dataTransfer.getData("text/plain");
+              if (fromSq && fromSq !== sqName) onPieceDrop(fromSq, sqName);
+            });
+            sqDiv.addEventListener("click", () => onSquareClick(sqName));
+            containerEl.appendChild(sqDiv);
+          });
+        });
+      }
+
+      function sqToCenter(sq, flipped) {
+        const files = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        const ranks = ["8", "7", "6", "5", "4", "3", "2", "1"];
+        let col = files.indexOf(sq[0]);
+        let row = ranks.indexOf(sq[1]);
+        if (flipped) { col = 7 - col; row = 7 - row; }
+        return { x: col * 70 + 35, y: row * 70 + 35 };
+      }
+
+      function renderArrows(svgEl, arrowList, flipped) {
+        if (!svgEl) return;
+        svgEl.innerHTML = "";
+        if (!arrowList || arrowList.length === 0) return;
+        svgEl.insertAdjacentHTML("beforeend", `
+          <defs>
+            <marker id="head-blue" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+              <polygon points="0 0, 4 2, 0 4" fill="#3b82f6" />
+            </marker>
+            <marker id="head-orange" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+              <polygon points="0 0, 4 2, 0 4" fill="#f59e0b" />
+            </marker>
+          </defs>
+        `);
+        arrowList.forEach(({ from, to, color }) => {
+          if (!from || !to || from === to) return;
+          const start = sqToCenter(from, flipped);
+          const end = sqToCenter(to, flipped);
+          const angle = Math.atan2(end.y - start.y, end.x - start.x);
+          const tipX = end.x - Math.cos(angle) * 14;
+          const tipY = end.y - Math.sin(angle) * 14;
+          const hex = color === "blue" ? "#3b82f6" : "#f59e0b";
+          svgEl.insertAdjacentHTML("beforeend", `<line x1="${start.x}" y1="${start.y}" x2="${tipX}" y2="${tipY}" stroke="${hex}" stroke-width="10" stroke-linecap="round" opacity="0.85" marker-end="url(#head-${color})" />`);
+        });
+      }
+
+      function enableRightClickArrows(boardContainer, getArrowsArray, redrawFn) {
+        let dragStartSq = null;
+        boardContainer.addEventListener("contextmenu", (e) => e.preventDefault());
+        boardContainer.addEventListener("mousedown", (e) => {
+          if (e.button === 2) {
+            const sqEl = e.target.closest(".square");
+            if (sqEl) dragStartSq = sqEl.dataset.sq;
+          }
+        });
+        boardContainer.addEventListener("mouseup", (e) => {
+          if (e.button === 2 && dragStartSq) {
+            const sqEl = e.target.closest(".square");
+            const endSq = sqEl ? sqEl.dataset.sq : null;
+            const list = getArrowsArray();
+            if (endSq && endSq !== dragStartSq) {
+              const existingIdx = list.findIndex((a) => a.user && a.from === dragStartSq && a.to === endSq);
+              if (existingIdx !== -1) list.splice(existingIdx, 1);
+              else list.push({ from: dragStartSq, to: endSq, color: "orange", user: true });
+            } else {
+              for (let i = list.length - 1; i >= 0; i--) {
+                if (list[i].user) list.splice(i, 1);
+              }
+            }
+            dragStartSq = null;
+            redrawFn();
+          }
+        });
+      }
+
+      function formatPgnHistory(chessInstance) {
+        const history = chessInstance.history();
+        let formatted = "";
+        for (let i = 0; i < history.length; i += 2) {
+          formatted += `${Math.floor(i / 2) + 1}. ${history[i] || ""} ${history[i + 1] || ""}  `;
+        }
+        return formatted || "No moves played yet.";
+      }
+
+      function makeInlineBadgeHtml(type) {
+        const info = BADGE_TYPES[type];
+        return info ? `<span class="inline-badge ${info.cls}">${info.symbol} ${info.label}</span>` : "";
+      }
+
+      let customOnly = [];
+      try {
+        const stored = JSON.parse(localStorage.getItem("userCustomLinesOnly"));
+        if (Array.isArray(stored)) customOnly = stored;
+      } catch (_) {}
+
+      let lines = [...BASE_LINES, ...customOnly];
+      let filteredIndices = lines.map((_, i) => i);
+      let activeSideFilter = "all";
+      let appMode = "drill";
+      let currentLineIndex = 0;
+      let moveIndex = 0;
+      let streak = 0;
+      let mastered = 0;
+      let drillGame = new Chess();
+      const drillState = { flipped: false, selectedSquare: null, lastMoveSquares: [], hintSquares: [], badge: null, arrows: [] };
+
+      const boardEl = document.getElementById("board");
+      const openingSelect = document.getElementById("openingSelect");
+      const openingSearch = document.getElementById("openingSearch");
+      const clearSearchBtn = document.getElementById("clearSearchBtn");
+      const matchCountEl = document.getElementById("matchCount");
+      const lineNotesEl = document.getElementById("lineNotes");
+      const statusBanner = document.getElementById("statusBanner");
+      const moveHistoryEl = document.getElementById("moveHistory");
+      const streakCountEl = document.getElementById("streakCount");
+      const masteredCountEl = document.getElementById("masteredCount");
+      const modeDrillBtn = document.getElementById("modeDrillBtn");
+      const modeFreeBtn = document.getElementById("modeFreeBtn");
+
+      function detectOpeningFromHistory() {
+        const played = drillGame.history();
+        if (played.length === 0) return null;
+        let bestMatch = null;
+        for (const line of lines) {
+          if (line.moves.length >= played.length) {
+            let matches = true;
+            for (let i = 0; i < played.length; i++) {
+              if (line.moves[i] !== played[i]) { matches = false; break; }
+            }
+            if (matches) {
+              if (!bestMatch || line.moves.length === played.length) {
+                bestMatch = line;
+                if (line.moves.length === played.length) break;
+              }
+            }
+          }
+        }
+        return bestMatch;
+      }
+
+      function populateDropdown(query = "") {
+        const q = query.trim().toLowerCase();
+        openingSelect.innerHTML = "";
+        filteredIndices = [];
+        lines.forEach((line, idx) => {
+          if (activeSideFilter !== "all" && line.color !== activeSideFilter) return;
+          const sideWord = line.color === "w" ? "white" : "black";
+          const haystack = `${line.name} ${line.notes} ${sideWord}`.toLowerCase();
+          if (!q || haystack.includes(q)) filteredIndices.push(idx);
+        });
+
+        const MAX_DISPLAY = 200;
+        const visibleIndices = filteredIndices.slice(0, MAX_DISPLAY);
+        if (filteredIndices.includes(currentLineIndex) && !visibleIndices.includes(currentLineIndex)) {
+          visibleIndices.unshift(currentLineIndex);
+        }
+
+        visibleIndices.forEach((idx) => {
+          const opt = document.createElement("option");
+          opt.value = idx;
+          opt.textContent = lines[idx].name;
+          openingSelect.appendChild(opt);
+        });
+
+        matchCountEl.textContent =
+          filteredIndices.length > MAX_DISPLAY
+            ? `Showing ${MAX_DISPLAY} of ${filteredIndices.length} matches (${lines.length} total)`
+            : `${filteredIndices.length} of ${lines.length} lines`;
+
+        if (filteredIndices.length === 0) {
+          const emptyOpt = document.createElement("option");
+          emptyOpt.disabled = true;
+          emptyOpt.selected = true;
+          emptyOpt.textContent = "No matching openings found";
+          openingSelect.appendChild(emptyOpt);
+        } else if (filteredIndices.includes(currentLineIndex)) {
+          openingSelect.value = currentLineIndex;
+        } else if (appMode === "drill") {
+          startLine(filteredIndices[0]);
+        }
+      }
+
+      function setBanner(htmlText, type = "") {
+        statusBanner.innerHTML = htmlText;
+        statusBanner.className = "status-banner" + (type ? ` ${type}` : "");
+      }
+
+      function renderDrillBoard() {
+        drawChessboard(boardEl, drillGame, drillState, handleDrillSquareClick, attemptMove);
+        renderArrows(document.getElementById("drillArrows"), drillState.arrows, drillState.flipped);
+      }
+
+      function startFreePlay() {
+        drillGame = new Chess();
+        drillState.flipped = false;
+        drillState.selectedSquare = null;
+        drillState.lastMoveSquares = [];
+        drillState.hintSquares = [];
+        drillState.badge = null;
+        drillState.arrows = [];
+        moveHistoryEl.textContent = "No moves played yet.";
+        lineNotesEl.textContent = "Free Play Mode: Move any pieces on the board to automatically detect the opening from your database.";
+        setBanner("Free Play: Make any move on the board to explore openings!");
+        renderDrillBoard();
+      }
+
+      function startLine(index) {
+        currentLineIndex = index;
+        if (filteredIndices.includes(index)) openingSelect.value = index;
+        drillGame = new Chess();
+        moveIndex = 0;
+        const activeLine = lines[currentLineIndex];
+        drillState.flipped = activeLine.color === "b";
+        drillState.selectedSquare = null;
+        drillState.lastMoveSquares = [];
+        drillState.hintSquares = [];
+        drillState.badge = null;
+        drillState.arrows = [];
+        lineNotesEl.textContent = activeLine.notes;
+        moveHistoryEl.textContent = formatPgnHistory(drillGame);
+
+        if (appMode === "free") {
+          startFreePlay();
+          return;
+        }
+        if (activeLine.color === "b") {
+          setBanner("Opponent is thinking...");
+          renderDrillBoard();
+          setTimeout(playOpponentMove, 350);
+        } else {
+          setBanner("Your turn (White) — click or drag your piece!");
+          renderDrillBoard();
+        }
+      }
+
+      function playOpponentMove() {
+        if (appMode !== "drill") return;
+        const activeLine = lines[currentLineIndex];
+        if (moveIndex >= activeLine.moves.length) return;
+        const expectedSan = activeLine.moves[moveIndex];
+        const moveObj = drillGame.move(expectedSan);
+        if (moveObj) {
+          drillState.lastMoveSquares = [moveObj.from, moveObj.to];
+          drillState.badge = { square: moveObj.to, type: "book" };
+          playMoveSound(moveObj.captured ? "capture" : "move");
+        }
+        moveIndex++;
+        moveHistoryEl.textContent = formatPgnHistory(drillGame);
+        renderDrillBoard();
+        if (moveIndex >= activeLine.moves.length) {
+          mastered++;
+          masteredCountEl.textContent = mastered;
+          setBanner(`Line Mastered! ${makeInlineBadgeHtml("book")}`, "success");
+        } else {
+          setBanner(`Opponent played ${expectedSan} ${makeInlineBadgeHtml("book")} — Your turn!`);
+        }
+      }
+
+      function attemptMove(fromSq, toSq) {
+        if (appMode === "free") {
+          const moveObj = drillGame.move({ from: fromSq, to: toSq, promotion: "q" });
+          if (!moveObj) {
+            drillState.selectedSquare = null;
+            renderDrillBoard();
+            return;
+          }
+          drillState.selectedSquare = null;
+          drillState.hintSquares = [];
+          drillState.arrows = [];
+          drillState.lastMoveSquares = [moveObj.from, moveObj.to];
+          const detected = detectOpeningFromHistory();
+          drillState.badge = detected ? { square: moveObj.to, type: "book" } : null;
+          playMoveSound(moveObj.captured ? "capture" : "move");
+          moveHistoryEl.textContent = formatPgnHistory(drillGame);
+          if (detected) {
+            lineNotesEl.textContent = detected.notes;
+            setBanner(`📖 ${detected.name}`, "success");
+          } else {
+            lineNotesEl.textContent = "Out of database — keep playing or hit Undo/Restart.";
+            setBanner(`Played ${moveObj.san} (custom position)`);
+          }
+          renderDrillBoard();
+          return;
+        }
+
+        const activeLine = lines[currentLineIndex];
+        if (moveIndex >= activeLine.moves.length || drillGame.turn() !== activeLine.color) return;
+
+        const testGame = new Chess(drillGame.fen());
+        const attempted = testGame.move({ from: fromSq, to: toSq, promotion: "q" });
+        if (!attempted) {
+          drillState.selectedSquare = null;
+          renderDrillBoard();
+          return;
+        }
+
+        const expectedSan = activeLine.moves[moveIndex];
+        if (attempted.san === expectedSan) {
+          const moveObj = drillGame.move(expectedSan);
+          if (moveObj) {
+            drillState.lastMoveSquares = [moveObj.from, moveObj.to];
+            drillState.badge = { square: moveObj.to, type: "book" };
+            playMoveSound(moveIndex + 1 >= activeLine.moves.length ? "done" : (moveObj.captured ? "capture" : "move"));
+          }
+          moveIndex++;
+          streak++;
+          streakCountEl.textContent = streak;
+          drillState.selectedSquare = null;
+          drillState.hintSquares = [];
+          drillState.arrows = [];
+          moveHistoryEl.textContent = formatPgnHistory(drillGame);
+          renderDrillBoard();
+
+          if (moveIndex >= activeLine.moves.length) {
+            mastered++;
+            masteredCountEl.textContent = mastered;
+            setBanner(`Line Mastered! ${makeInlineBadgeHtml("book")}`, "success");
+          } else {
+            setBanner(`${expectedSan} ${makeInlineBadgeHtml("book")}`, "success");
+            setTimeout(playOpponentMove, 400);
+          }
+        } else {
+          drillState.selectedSquare = null;
+          setBanner(`📖 ${attempted.san} is not in this repertoire — play the repertoire move (or click Hint).`);
+          renderDrillBoard();
+        }
+      }
+
+      function handleDrillSquareClick(sqName) {
+        const activeTurn = drillGame.turn();
+        if (appMode === "drill") {
+          const activeLine = lines[currentLineIndex];
+          if (moveIndex >= activeLine.moves.length || activeTurn !== activeLine.color) return;
+        }
+
+        const piece = drillGame.get(sqName);
+        if (!drillState.selectedSquare) {
+          if (piece && piece.color === activeTurn) {
+            drillState.selectedSquare = sqName;
+            renderDrillBoard();
+          }
+          return;
+        }
+        if (piece && piece.color === activeTurn) {
+          drillState.selectedSquare = sqName === drillState.selectedSquare ? null : sqName;
+          renderDrillBoard();
+          return;
+        }
+        attemptMove(drillState.selectedSquare, sqName);
+      }
+
+      modeDrillBtn.addEventListener("click", () => {
+        appMode = "drill";
+        modeDrillBtn.classList.add("active");
+        modeFreeBtn.classList.remove("active");
+        startLine(currentLineIndex);
+      });
+
+      modeFreeBtn.addEventListener("click", () => {
+        appMode = "free";
+        modeFreeBtn.classList.add("active");
+        modeDrillBtn.classList.remove("active");
+        startFreePlay();
+      });
+
+      document.querySelectorAll(".side-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".side-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          activeSideFilter = btn.dataset.side;
+          populateDropdown(openingSearch.value);
+        });
+      });
+
+      openingSearch.addEventListener("input", (e) => populateDropdown(e.target.value));
+      clearSearchBtn.addEventListener("click", () => { openingSearch.value = ""; populateDropdown(""); });
+      openingSelect.addEventListener("change", (e) => {
+        appMode = "drill";
+        modeDrillBtn.classList.add("active");
+        modeFreeBtn.classList.remove("active");
+        startLine(Number(e.target.value));
+      });
+
+      document.getElementById("resetBtn").addEventListener("click", () => {
+        if (appMode === "free") startFreePlay();
+        else startLine(currentLineIndex);
+      });
+
+      document.getElementById("undoBtn").addEventListener("click", () => {
+        if (appMode !== "free") return;
+        drillGame.undo();
+        const hist = drillGame.history({ verbose: true });
+        drillState.lastMoveSquares = hist.length ? [hist[hist.length - 1].from, hist[hist.length - 1].to] : [];
+        drillState.badge = null;
+        moveHistoryEl.textContent = formatPgnHistory(drillGame);
+        const detected = detectOpeningFromHistory();
+        if (detected) setBanner(`📖 ${detected.name}`, "success");
+        else setBanner("Free Play: Make any move on the board!");
+        renderDrillBoard();
+      });
+
+      document.getElementById("nextBtn").addEventListener("click", () => {
+        appMode = "drill";
+        modeDrillBtn.classList.add("active");
+        modeFreeBtn.classList.remove("active");
+        const pool = filteredIndices.length > 0 ? filteredIndices : lines.map((_, i) => i);
+        const posInPool = pool.indexOf(currentLineIndex);
+        startLine(pool[(posInPool + 1) % pool.length]);
+      });
+
+      document.getElementById("hintBtn").addEventListener("click", () => {
+        if (appMode !== "drill") return;
+        const activeLine = lines[currentLineIndex];
+        if (moveIndex >= activeLine.moves.length) return;
+        const expectedSan = activeLine.moves[moveIndex];
+        const temp = new Chess(drillGame.fen());
+        const moveObj = temp.move(expectedSan);
+        if (moveObj) {
+          drillState.hintSquares = [moveObj.from, moveObj.to];
+          drillState.arrows = [{ from: moveObj.from, to: moveObj.to, color: "blue" }];
+          setBanner(`Hint: Move from ${moveObj.from} to ${moveObj.to}`);
+          renderDrillBoard();
+        }
+      });
+
+      // ================= BULK PGN IMPORTER & EXPORTER =================
+      function parseMultiPgn(rawText, defaultColor) {
+        const games = rawText.split(/\n\s*\n(?=\[)/g);
+        const imported = [];
+        games.forEach((block, idx) => {
+          const openingMatch = block.match(/\[(?:Opening|Event|White|Black)\s+"([^"]+)"\]/i);
+          const ecoMatch = block.match(/\[ECO\s+"([^"]+)"\]/i);
+          const sideLabel = defaultColor === "w" ? "White" : "Black";
+          const titleBase = openingMatch ? openingMatch[1] : `Imported Line #${idx + 1}`;
+          const ecoPrefix = ecoMatch ? `[${ecoMatch[1]}] ` : "";
+          const name = `${ecoPrefix}${titleBase} (${sideLabel})`;
+
+          const moveSection = block
+            .replace(/\[.*?\]/g, " ")
+            .replace(/\{[^}]*\}/g, " ")
+            .replace(/\([^)]*\)/g, " ")
+            .replace(/\d+\.+/g, " ")
+            .replace(/\b(1-0|0-1|1\/2-1\/2|\*)\b/g, " ")
+            .trim();
+
+          if (!moveSection) return;
+          const tokens = moveSection.split(/\s+/).filter(Boolean);
+          const validator = new Chess();
+          const validMoves = [];
+          for (const san of tokens) {
+            if (validator.move(san)) validMoves.push(san);
+            else break;
+          }
+          if (validMoves.length >= 4) {
+            imported.push({
+              name,
+              color: defaultColor,
+              moves: validMoves.slice(0, 24),
+              notes: `Tournament repertoire drill (${Math.ceil(validMoves.length / 2)} moves).`
+            });
+          }
+        });
+        return imported;
+      }
+
+      document.getElementById("pgnFileInput").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          document.getElementById("bulkPgnInput").value = ev.target.result;
+          document.getElementById("importStatus").textContent = `Loaded "${file.name}". Click "+ Import PGNs" to add.`;
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById("importBulkBtn").addEventListener("click", () => {
+        const raw = document.getElementById("bulkPgnInput").value.trim();
+        const color = document.getElementById("customColor").value;
+        if (!raw) { alert("Paste PGN text or choose a .pgn file first!"); return; }
+        const newLines = parseMultiPgn(raw, color);
+        if (newLines.length === 0) { alert("No valid PGN lines found."); return; }
+        customOnly.push(...newLines);
+        lines.push(...newLines);
+        try {
+          localStorage.setItem("userCustomLinesOnly", JSON.stringify(customOnly));
+        } catch (err) {
+          alert("Browser storage is full! Click 'Copy openings.js' to save these lines into openings.js.");
+        }
+        document.getElementById("importStatus").textContent = `✅ Added ${newLines.length} lines! Total: ${lines.length} lines.`;
+        document.getElementById("bulkPgnInput").value = "";
+        populateDropdown(openingSearch.value);
+      });
+
+      document.getElementById("exportJsBtn").addEventListener("click", () => {
+        const output = `const DEFAULT_LINES = ${JSON.stringify(lines, null, 2)};`;
+        navigator.clipboard.writeText(output).then(() => {
+          alert(`Copied all ${lines.length} lines! Paste this directly into your openings.js file and save.`);
+        });
+      });
+
+      document.getElementById("loadEcoBtn").addEventListener("click", async () => {
+        const statusEl = document.getElementById("importStatus");
+        statusEl.textContent = "⏳ Downloading 3,500+ ECO openings from Lichess database...";
+        const files = ["a.tsv", "b.tsv", "c.tsv", "d.tsv", "e.tsv"];
+        let added = 0;
+        try {
+          for (const file of files) {
+            const res = await fetch(`https://raw.githubusercontent.com/lichess-org/chess-openings/master/${file}`);
+            const text = await res.text();
+            const rows = text.trim().split("\n").slice(1);
+            for (const row of rows) {
+              const [eco, name, pgn] = row.split("\t");
+              if (!pgn) continue;
+              const tokens = pgn.replace(/\d+\.+/g, " ").trim().split(/\s+/).filter(Boolean);
+              const validator = new Chess();
+              const validMoves = [];
+              for (const san of tokens) {
+                if (validator.move(san)) validMoves.push(san);
+                else break;
+              }
+              if (validMoves.length >= 4) {
+                const side = validMoves.length % 2 === 1 ? "w" : "b";
+                lines.push({
+                  name: `[${eco}] ${name} (${side === "w" ? "White" : "Black"})`,
+                  color: side,
+                  moves: validMoves,
+                  notes: `Official ECO ${eco} theory line (${name}).`
+                });
+                added++;
+              }
+            }
+          }
+          populateDropdown(openingSearch.value);
+          statusEl.textContent = `✅ Loaded ${added} ECO openings! Total: ${lines.length} lines. Click "📋 Copy openings.js" to save.`;
+        } catch (err) {
+          statusEl.textContent = "⚠️ Could not fetch ECO files. Check your internet connection or use a .pgn file.";
+        }
+      });
+
+      // ================= HARD-GATED 7-DAY TRIAL & ₹99/MONTH PRO PASS =================
+      const TRIAL_DAYS = 7;
+      const SUBSCRIPTION_DAYS = 30;
+      const VALID_KEY_HASHES = [
+        "99e1bef763d9636ed14899f193fd34d4f7d8674b847570010a55e93852195a38",
+        "a8bfecd1a4d7403a40e2c88527e7241aba378d8056df2b89083f83b4d7d4a49c"
+      ];
+      const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+      const trialBadge = document.getElementById("trialBadge");
+      const paywallModal = document.getElementById("paywallModal");
+      const startTrialBtn = document.getElementById("startTrialBtn");
+      const gateTitle = document.getElementById("gateTitle");
+      const gateDesc = document.getElementById("gateDesc");
+      const unlockKeyInput = document.getElementById("unlockKeyInput");
+      const unlockBtn = document.getElementById("unlockBtn");
+
+      function getSafeNow() {
+        const realNow = Date.now();
+        const lastSeen = Number(localStorage.getItem("repertoireLastSeen") || 0);
+        if (realNow < lastSeen - 60000) return lastSeen;
+        localStorage.setItem("repertoireLastSeen", String(realNow));
+        return realNow;
+      }
+
+      function checkTrialStatus() {
+        const now = getSafeNow();
+        const proExpiresAt = Number(localStorage.getItem("repertoireProExpiresAt")) || 0;
+
+        // 1. Paid Pro user -> unlock app
+        if (proExpiresAt > now) {
+          const proDaysLeft = Math.ceil((proExpiresAt - now) / MS_PER_DAY);
+          trialBadge.textContent = `⭐ Pro: ${proDaysLeft}d left`;
+          trialBadge.classList.add("pro-active");
+          paywallModal.classList.remove("show");
+          return;
+        }
+
+        const startTimestamp = Number(localStorage.getItem("repertoireTrialStart")) || 0;
+
+        // 2. Brand new visitor -> keep app LOCKED until they explicitly click Start Trial or pay
+        if (!startTimestamp) {
+          trialBadge.textContent = "🔒 Locked (Start 7-Day Trial)";
+          gateTitle.textContent = "🔒 Start Your 7-Day Free Trial";
+          gateDesc.innerHTML = "Unlock the board, opening search, and Free Play mode. After 7 days, Pro access is <strong>₹99/month</strong>.";
+          startTrialBtn.style.display = "block";
+          paywallModal.classList.add("show");
+          return;
+        }
+
+        // 3. Trial started -> check remaining time
+        const elapsedDays = (now - startTimestamp) / MS_PER_DAY;
+        const daysLeft = Math.max(0, Math.ceil(TRIAL_DAYS - elapsedDays));
+        if (daysLeft > 0) {
+          trialBadge.textContent = `⏳ Trial: ${daysLeft} day${daysLeft === 1 ? "" : "s"} left`;
+          paywallModal.classList.remove("show");
+        } else {
+          trialBadge.textContent = "🔒 Plan Expired (₹99/mo)";
+          gateTitle.textContent = "🔒 Your 7-Day Free Trial Has Ended";
+          gateDesc.textContent = "Subscribe for ₹99/month via UPI to keep using the Opening Repertoire Trainer.";
+          startTrialBtn.style.display = "none";
+          paywallModal.classList.add("show");
+        }
+      }
+
+      startTrialBtn.addEventListener("click", () => {
+        if (!localStorage.getItem("repertoireTrialStart")) {
+          localStorage.setItem("repertoireTrialStart", String(getSafeNow()));
+        }
+        checkTrialStatus();
+      });
+
+      trialBadge.addEventListener("click", () => {
+        if ((Number(localStorage.getItem("repertoireProExpiresAt")) || 0) <= getSafeNow()) {
+          paywallModal.classList.add("show");
+        }
+      });
+
+      unlockBtn.addEventListener("click", () => {
+        const entered = unlockKeyInput.value.trim().toUpperCase();
+        if (!entered) { alert("Please enter your monthly key first."); return; }
+        if (VALID_KEY_HASHES.includes(sha256Hex(entered))) {
+          localStorage.setItem("repertoireProExpiresAt", String(getSafeNow() + SUBSCRIPTION_DAYS * MS_PER_DAY));
+          checkTrialStatus();
+          alert("30-Day Pro Access Activated! Thank you for subscribing.");
+        } else {
+          alert("Invalid or expired monthly key. Please check the code sent after payment.");
+        }
+      });
+
+      enableRightClickArrows(boardEl, () => drillState.arrows, renderDrillBoard);
+      checkTrialStatus();
+      populateDropdown();
+      startLine(0);
+    });
+  </script>
+</body>
+</html>
